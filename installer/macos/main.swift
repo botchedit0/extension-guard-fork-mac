@@ -1,7 +1,8 @@
 import Cocoa
+import ServiceManagement
 
 final class GuardWindow: NSObject, NSApplicationDelegate {
-    let window = NSWindow(contentRect: NSMakeRect(0,0,460,324), styleMask: [.titled,.closable,.miniaturizable], backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: NSMakeRect(0,0,460,364), styleMask: [.titled,.closable,.miniaturizable], backing: .buffered, defer: false)
     let toggle = NSSwitch()
     let browserSwitch = NSSwitch()
     let browserNote = NSTextField(labelWithString: "")
@@ -12,20 +13,47 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
     var config: URL { folder.appendingPathComponent("extension-ids.json") }
     var profile: URL { folder.appendingPathComponent("ExtensionGuard.mobileconfig") }
     var pending = false
+    private let login = NSButton(checkboxWithTitle: "Start in background at login", target: nil, action: nil)
+
+    private func syncLogin() {
+        guard #available(macOS 13, *) else { login.isHidden = true; return }
+        let state = SMAppService.mainApp.status
+        login.state = state == .enabled ? .on : .off
+        login.title = state == .requiresApproval ? "Allow login in System Settings…" : "Start in background at login"
+    }
+
+    @objc private func changeLogin() {
+        guard #available(macOS 13, *) else { return }
+        let enable = login.state == .on
+        syncLogin()
+        guard authorize("Change login settings") else { return }
+        defer { syncLogin() }
+        let service = SMAppService.mainApp
+        do {
+            if enable {
+                if service.status != .requiresApproval { try service.register() }
+                if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            } else {
+                try service.unregister()
+            }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window.title = "Extension Guard"
         let view = window.contentView!
         let title = NSTextField(labelWithString: "Extension protection")
         title.font = .systemFont(ofSize: 23, weight: .bold)
-        title.frame = NSMakeRect(26,256,340,36)
-        toggle.frame = NSMakeRect(380,263,52,26)
+        title.frame = NSMakeRect(26,296,340,36)
+        toggle.frame = NSMakeRect(380,303,52,26)
         toggle.target = self
         toggle.action = #selector(change)
         toggle.setAccessibilityLabel("Extension protection")
-        status.frame = NSMakeRect(26,215,410,26)
+        status.frame = NSMakeRect(26,255,410,26)
         status.font = .systemFont(ofSize: 16, weight: .semibold)
-        detail.frame = NSMakeRect(26,125,404,84)
+        detail.frame = NSMakeRect(26,165,404,84)
         detail.textColor = .secondaryLabelColor
         detail.font = .systemFont(ofSize: 14)
         let edit = NSButton(title: "Configuration…", target: self, action: #selector(reveal))
@@ -34,12 +62,12 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         check.frame = NSMakeRect(326,18,114,34)
         let stop = NSTextField(labelWithString: "Stop other browsers")
         stop.font = .systemFont(ofSize: 16, weight: .semibold)
-        stop.frame = NSMakeRect(26,97,320,23)
-        browserSwitch.frame = NSMakeRect(380,92,52,26)
+        stop.frame = NSMakeRect(26,137,320,23)
+        browserSwitch.frame = NSMakeRect(380,132,52,26)
         browserSwitch.setAccessibilityLabel("Stop other browsers")
         browserSwitch.target = self
         browserSwitch.action = #selector(changeBrowserMode)
-        browserNote.frame = NSMakeRect(26,72,410,20)
+        browserNote.frame = NSMakeRect(26,112,410,20)
         browserNote.font = .systemFont(ofSize: 12)
         browserNote.textColor = .secondaryLabelColor
         let password = NSButton(title: "Password…", target: self, action: #selector(passwordSettings))
@@ -47,11 +75,24 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         let divider = NSBox(frame: NSMakeRect(26,64,408,1))
         divider.boxType = .separator
         [title,toggle,status,detail,edit,check,stop,password,browserSwitch,browserNote,divider].forEach { view.addSubview($0) }
+        login.target = self
+        login.action = #selector(changeLogin)
+        login.frame = NSMakeRect(24,77,408,24)
+        view.addSubview(login)
+        syncLogin()
         configureBrowserMode()
         window.center()
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        refresh()
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let loginLaunch = event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+            || event?.paramDescriptor(forKeyword: AEKeyword(keyAELaunchedAsLogInItem)) != nil
+        if !loginLaunch {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            refresh()
+        } else if !stoppingBrowsers {
+            NSApp.terminate(nil)
+            return
+        }
         let timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             if self?.window.isVisible == true { self?.refresh() }
         }
@@ -60,9 +101,10 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !stoppingBrowsers }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         window.makeKeyAndOrderFront(nil)
+        refresh()
         return true
     }
-    func applicationDidBecomeActive(_ notification: Notification) { refresh() }
+    func applicationDidBecomeActive(_ notification: Notification) { syncLogin(); refresh() }
     @objc func reveal() {
         guard authorize("Edit configuration") else { return }
         let panel = NSAlert()
