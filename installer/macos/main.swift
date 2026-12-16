@@ -1,4 +1,5 @@
 import Cocoa
+import Security
 import ServiceManagement
 
 final class GuardWindow: NSObject, NSApplicationDelegate {
@@ -17,15 +18,38 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
 
     private let quitLock = NSButton(checkboxWithTitle: "Require password to quit while blocking browsers", target: nil, action: nil)
     private var requiresQuitPassword: Bool {
-        (UserDefaults.standard.object(forKey: "requireQuitPassword") as? Bool) ?? true
+        (UserDefaults.standard.object(forKey: "requireQuitPasswordOutsideExamplify") as? Bool) ?? true
+    }
+
+    private func examplifyRunning() -> Bool {
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "ES.Examplify")
+        guard !apps.isEmpty else { return false }
+        let rule = #"identifier "ES.Examplify" and anchor apple generic and certificate leaf[subject.OU] = "5P9D4ESR3W""#
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
+              let requirement = requirement else { return false }
+        return apps.contains { app in
+            var code: SecCode?
+            let attrs = [kSecGuestAttributePid as String: app.processIdentifier]
+            guard SecCodeCopyGuestWithAttributes(nil, attrs as CFDictionary, [], &code) == errSecSuccess,
+                  let code = code else { return false }
+            return SecCodeCheckValidity(code, [], requirement) == errSecSuccess && !app.isTerminated
+        }
+    }
+
+    @objc private func syncQuitLock() {
+        let paused = examplifyRunning()
+        quitLock.title = paused ? "Quit password paused · Examplify is running" : "Require password to quit outside Examplify"
+        quitLock.isEnabled = !paused
+        quitLock.state = requiresQuitPassword && !paused ? .on : .off
     }
 
     @objc private func changeQuitLock() {
         let enable = quitLock.state == .on
-        quitLock.state = requiresQuitPassword ? .on : .off
-        guard authorize(enable ? "Require a password to quit" : "Allow quitting without a password") else { return }
-        UserDefaults.standard.set(enable, forKey: "requireQuitPassword")
-        quitLock.state = requiresQuitPassword ? .on : .off
+        syncQuitLock()
+        guard quitLock.isEnabled, authorize(enable ? "Require a password to quit" : "Allow quitting without a password") else { return }
+        UserDefaults.standard.set(enable, forKey: "requireQuitPasswordOutsideExamplify")
+        syncQuitLock()
     }
 
     private func syncLogin() {
@@ -140,7 +164,14 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         quitLock.frame = NSMakeRect(24,77,420,24)
         quitLock.target = self
         quitLock.action = #selector(changeQuitLock)
-        quitLock.state = requiresQuitPassword ? .on : .off
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      app.bundleIdentifier == "ES.Examplify" else { return }
+                self?.syncQuitLock()
+            }
+        }
+        syncQuitLock()
         view.addSubview(quitLock)
         syncLogin()
         configureBrowserMode()
@@ -164,7 +195,7 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
     private var confirmingQuit = false
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard stoppingBrowsers, requiresQuitPassword else { return .terminateNow }
+        guard requiresQuitPassword, !examplifyRunning() else { return .terminateNow }
         // Allow system session transitions without holding up logout.
         if let event = NSAppleEventManager.shared().currentAppleEvent,
            event.eventID == AEEventID(kAEQuitApplication),
@@ -307,6 +338,7 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
     }
 
     @discardableResult func refresh() -> Bool {
+        syncQuitLock()
         status.textColor = .systemOrange
         status.stringValue = "●  Verification incomplete"
         toggle.isEnabled = false
