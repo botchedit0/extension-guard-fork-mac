@@ -1,7 +1,7 @@
 import Cocoa
 
 final class GuardWindow: NSObject, NSApplicationDelegate {
-    let window = NSWindow(contentRect: NSMakeRect(0,0,460,260), styleMask: [.titled,.closable,.miniaturizable], backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: NSMakeRect(0,0,460,324), styleMask: [.titled,.closable,.miniaturizable], backing: .buffered, defer: false)
     let toggle = NSSwitch()
     let status = NSTextField(labelWithString: "")
     let detail = NSTextField(wrappingLabelWithString: "")
@@ -15,21 +15,31 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         let view = window.contentView!
         let title = NSTextField(labelWithString: "Extension protection")
         title.font = .systemFont(ofSize: 23, weight: .bold)
-        title.frame = NSMakeRect(26,192,340,36)
-        toggle.frame = NSMakeRect(380,199,52,26)
+        title.frame = NSMakeRect(26,256,340,36)
+        toggle.frame = NSMakeRect(380,263,52,26)
         toggle.target = self
         toggle.action = #selector(change)
         toggle.setAccessibilityLabel("Extension protection")
-        status.frame = NSMakeRect(26,151,410,26)
+        status.frame = NSMakeRect(26,215,410,26)
         status.font = .systemFont(ofSize: 16, weight: .semibold)
-        detail.frame = NSMakeRect(26,61,404,84)
+        detail.frame = NSMakeRect(26,125,404,84)
         detail.textColor = .secondaryLabelColor
         detail.font = .systemFont(ofSize: 14)
         let edit = NSButton(title: "Configuration…", target: self, action: #selector(reveal))
         edit.frame = NSMakeRect(18,18,160,34)
         let check = NSButton(title: "Refresh", target: self, action: #selector(verify))
         check.frame = NSMakeRect(326,18,114,34)
-        [title,toggle,status,detail,edit,check].forEach { view.addSubview($0) }
+        let stop = NSButton(title: "Stop Other Browsers…", target: self, action: #selector(stopBrowsers))
+        stop.frame = NSMakeRect(18,78,216,34)
+        let password = NSButton(title: "Password…", target: self, action: #selector(passwordSettings))
+        password.frame = NSMakeRect(174,18,146,34)
+        let hint = NSTextField(labelWithString: "Quit once · Firefox stays open")
+        hint.textColor = .secondaryLabelColor
+        hint.font = .systemFont(ofSize: 12)
+        hint.frame = NSMakeRect(235,85,209,20)
+        let divider = NSBox(frame: NSMakeRect(26,64,408,1))
+        divider.boxType = .separator
+        [title,toggle,status,detail,edit,check,stop,password,hint,divider].forEach { view.addSubview($0) }
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -41,7 +51,53 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationDidBecomeActive(_ notification: Notification) { refresh() }
-    @objc func reveal() { NSWorkspace.shared.activateFileViewerSelecting([config]) }
+    @objc func reveal() {
+        guard authorize("Edit configuration") else { return }
+        let panel = NSAlert()
+        panel.messageText = "Extension configuration"
+        panel.informativeText = "Changes require a new profile approval in System Settings. BlockAboutAddons restricts every Firefox extension."
+        let scroll = NSScrollView(frame: NSMakeRect(0,0,480,300))
+        scroll.hasVerticalScroller = true
+        let editor = NSTextView(frame: scroll.contentView.bounds)
+        editor.isRichText = false
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        editor.string = (try? String(contentsOf: config, encoding: .utf8)) ?? ""
+        scroll.documentView = editor
+        panel.accessoryView = scroll
+        panel.addButton(withTitle: "Save and Review")
+        panel.addButton(withTitle: "Cancel")
+        guard panel.runModal() == .alertFirstButtonReturn else { return }
+        let candidate = folder.appendingPathComponent(UUID().uuidString + ".json")
+        let preview = folder.appendingPathComponent(UUID().uuidString + ".mobileconfig")
+        defer {
+            try? FileManager.default.removeItem(at: candidate)
+            try? FileManager.default.removeItem(at: preview)
+        }
+        do {
+            let data = Data(editor.string.utf8)
+            try data.write(to: candidate, options: .atomic)
+            try compileProfile(candidate, preview)
+            try data.write(to: config, options: .atomic)
+            refresh()
+            if toggle.isEnabled { pending = NSWorkspace.shared.open(profile) }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Could not save configuration"
+            alert.informativeText = "Check the JSON, extension IDs and store URLs."
+            alert.runModal()
+        }
+    }
+
+    private func compileProfile(_ source: URL, _ output: URL) throws {
+        let process = Process()
+        process.executableURL = Bundle.main.resourceURL!.appendingPathComponent("guard-mac")
+        process.arguments = ["generate",source.path,output.path]
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw CocoaError(.fileReadCorruptFile) }
+    }
 
     private var cachedConfig: Data?
     private var cachedProfile: Data?
@@ -105,12 +161,7 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         let input = try Data(contentsOf: config)
         let existing = try? Data(contentsOf: profile)
         if cachedConfig != input || cachedProfile != existing || existing == nil {
-            let process = Process()
-            process.executableURL = resources.appendingPathComponent("guard-mac")
-            process.arguments = ["generate",config.path,profile.path]
-            try process.run()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { throw CocoaError(.fileReadCorruptFile) }
+            try compileProfile(config, profile)
             cachedProfile = try Data(contentsOf: profile)
             cachedConfig = input
         }
@@ -138,7 +189,7 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
                     managed = values
                 }
                 CFPreferencesAppSynchronize(domain as CFString)
-                for key in ["ExtensionInstallForcelist","ExtensionSettings","EnterprisePoliciesEnabled"] {
+                for key in ["ExtensionInstallForcelist","ExtensionSettings","EnterprisePoliciesEnabled","BlockAboutAddons"] {
                     let effective = CFPreferencesCopyAppValue(key as CFString, domain as CFString)
                     let actual: Any? = managed[key] ?? effective
                     if actual != nil || prefs[key] != nil { present = true }
@@ -179,7 +230,7 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
     @objc func change() {
         let enable = toggle.state == .on
         refresh()
-        guard toggle.isEnabled else { return }
+        guard toggle.isEnabled, authorize("Change extension protection") else { return }
         if enable {
             guard toggle.state == .off else { return }
             pending = NSWorkspace.shared.open(profile)

@@ -28,7 +28,7 @@ type extension struct {
  Disabled bool
  Chrome, Edge, Brave, Firefox target
 }
-type config struct { Extensions []extension }
+type config struct { Extensions []extension; BlockAboutAddons bool }
 type dict map[string]any
 type browser struct { domain, name, uuid string; selectTarget func(extension) target }
 var browsers = []browser{
@@ -62,7 +62,7 @@ func settings(c config, b browser) (dict,error) {
   }
  }
  if len(list)>0 {out["ExtensionInstallForcelist"]=list}
- if len(firefox)>0 {out["EnterprisePoliciesEnabled"]=true;out["ExtensionSettings"]=firefox}
+ if len(firefox)>0 {out["EnterprisePoliciesEnabled"]=true;out["ExtensionSettings"]=firefox;if c.BlockAboutAddons {out["BlockAboutAddons"]=true}}
  return out,nil
 }
 func profile(c config)(dict,error){

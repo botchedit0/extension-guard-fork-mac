@@ -1,0 +1,137 @@
+import Cocoa
+import CommonCrypto
+import Security
+
+struct GuardPassword {
+    private static let key: [String:Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.extensionguard.local.app",
+        kSecAttrAccount as String: "Extension Guard settings"
+    ]
+
+    static func read() throws -> Data? {
+        var query = key
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data, data.count == 48 else {
+            throw CocoaError(.fileReadNoPermission)
+        }
+        return data
+    }
+
+    static func derive(_ password: String, salt: [UInt8]) throws -> Data {
+        var hash = [UInt8](repeating: 0, count: 32)
+        let status = password.withCString {
+            CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), $0, password.utf8.count,
+                                  salt, salt.count, CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                                  600_000, &hash, 32)
+        }
+        guard status == kCCSuccess else { throw CocoaError(.fileWriteUnknown) }
+        return Data(salt + hash)
+    }
+
+    static func matches(_ password: String, _ stored: Data) throws -> Bool {
+        guard stored.count == 48 else { return false }
+        let check = try derive(password, salt: Array(stored.prefix(16)))
+        return zip(check, stored).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+
+    static func save(_ password: String, replacing: Bool) throws {
+        var salt = [UInt8](repeating: 0, count: 16)
+        guard SecRandomCopyBytes(kSecRandomDefault, 16, &salt) == errSecSuccess else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let values = [kSecValueData as String: try derive(password, salt: salt)]
+        let status = replacing ? SecItemUpdate(key as CFDictionary, values as CFDictionary)
+            : SecItemAdd(key.merging(values) { _, new in new } as CFDictionary, nil)
+        guard status == errSecSuccess else { throw CocoaError(.fileWriteNoPermission) }
+    }
+}
+
+extension GuardWindow {
+    private func message(_ title: String, _ body: String) {
+        let panel = NSAlert()
+        panel.messageText = title
+        panel.informativeText = body
+        panel.runModal()
+    }
+
+    private func prompt(_ title: String, new: Bool) -> String? {
+        let panel = NSAlert()
+        panel.messageText = title
+        panel.informativeText = new ? "Use at least 8 characters. This password protects actions inside Extension Guard." : "Enter your separate Extension Guard password."
+        let field = NSSecureTextField(frame: NSMakeRect(0, new ? 36 : 0, 300, 26))
+        field.placeholderString = new ? "New password" : "Password"
+        let confirm = NSSecureTextField(frame: NSMakeRect(0,0,300,26))
+        confirm.placeholderString = "Repeat password"
+        let view = NSView(frame: NSMakeRect(0,0,300,new ? 62 : 26))
+        view.addSubview(field)
+        if new {
+            view.addSubview(confirm)
+            field.nextKeyView = confirm
+        }
+        panel.accessoryView = view
+        panel.addButton(withTitle: new ? "Save Password" : "Unlock")
+        panel.addButton(withTitle: "Cancel")
+        panel.window.initialFirstResponder = field
+        guard panel.runModal() == .alertFirstButtonReturn else { return nil }
+        if new && (field.stringValue.count < 8 || field.stringValue != confirm.stringValue) {
+            message("Password unchanged", "Enter the same password twice using at least 8 characters.")
+            return nil
+        }
+        return field.stringValue
+    }
+
+    func authorize(_ reason: String, changePassword: Bool = false) -> Bool {
+        do {
+            let stored = try GuardPassword.read()
+            if let stored = stored {
+                guard let password = prompt(reason, new: false) else { return false }
+                guard try GuardPassword.matches(password, stored) else {
+                    message("Incorrect password", "No changes were made.")
+                    return false
+                }
+            }
+            if stored == nil || changePassword {
+                guard let password = prompt(stored == nil ? "Set Extension Guard password" : "Change password", new: true) else { return false }
+                try GuardPassword.save(password, replacing: stored != nil)
+                message("Password saved", "Use this password each time you change settings.")
+                return false
+            }
+            return true
+        } catch {
+            message("Settings locked", "Could not access the password in your login Keychain. Check Keychain access and try again.")
+            return false
+        }
+    }
+
+    @objc func passwordSettings() {
+        _ = authorize("Change password", changePassword: true)
+    }
+
+    @objc func stopBrowsers() {
+        let ids: Set<String> = ["com.apple.Safari", "com.apple.SafariTechnologyPreview",
+            "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary",
+            "com.microsoft.edgemac", "com.brave.Browser", "org.chromium.Chromium",
+            "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "company.thebrowser.Browser",
+            "com.duckduckgo.macos.browser", "com.kagi.kagimacOS", "app.zen-browser.zen"]
+        let apps = NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .regular && ids.contains($0.bundleIdentifier ?? "")
+        }
+        guard !apps.isEmpty else {
+            message("No other supported browsers open", "Firefox will stay open. This action runs once and does not prevent browsers from reopening.")
+            return
+        }
+        let panel = NSAlert()
+        panel.messageText = "Quit other browsers once?"
+        let names = apps.compactMap { $0.localizedName ?? $0.bundleIdentifier }.sorted().joined(separator: ", ")
+        panel.informativeText = "Save your work in " + names + " first. Firefox will stay open. Browsers can ask you to confirm quitting."
+        panel.addButton(withTitle: "Cancel")
+        panel.addButton(withTitle: "Quit Browsers")
+        guard panel.runModal() == .alertSecondButtonReturn, authorize("Quit other browsers") else { return }
+        let refused = apps.filter { !$0.isTerminated && !$0.terminate() }
+        if !refused.isEmpty { message("Quit request declined", "Close any remaining browser windows manually.") }
+    }
+}

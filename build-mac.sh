@@ -9,7 +9,7 @@ tmp="$(mktemp -d "$PWD/release/mac-intel/build.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 app="$tmp/Extension Guard.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-swiftc -target x86_64-apple-macosx12.0 installer/macos/main.swift -o "$app/Contents/MacOS/ExtensionGuard"
+swiftc -target x86_64-apple-macosx12.0 installer/macos/main.swift installer/macos/Controls.swift -o "$app/Contents/MacOS/ExtensionGuard"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

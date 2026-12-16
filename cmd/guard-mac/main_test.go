@@ -61,3 +61,21 @@ func TestFirefoxPolicy(t *testing.T) {
 		t.Fatal("wildcard accepted")
 	}
 }
+
+func TestManagerLockOptIn(t *testing.T) {
+	c := config{Extensions: []extension{{Firefox: target{AddonID: "test@example.org", InstallURL: "https://addons.mozilla.org/example.xpi"}, Chrome: target{ExtensionID: strings.Repeat("a", 32)}}}}
+	for _, enabled := range []bool{false, true} {
+		c.BlockAboutAddons = enabled
+		p, err := profile(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range p["PayloadContent"].([]any) {
+			payload := item.(dict)
+			_, has := payload["BlockAboutAddons"]
+			if has != (enabled && payload["PayloadType"] == "org.mozilla.firefox") || (has && payload["BlockAboutAddons"] != true) {
+				t.Fatal(payload)
+			}
+		}
+	}
+}
