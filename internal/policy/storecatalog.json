@@ -19,26 +19,6 @@
         "addonId": "blocknsfw@extension.local",
         "installUrl": "https://addons.mozilla.org/firefox/downloads/latest/blocknsfw-porn-adult-content/latest.xpi"
       }
-    },
-    {
-      "name": "sieve",
-      "label": "Sieve",
-      "chrome": {
-        "extensionId": "ipdgekalafnmgejbgapendbhdidjgdeg",
-        "updateUrl": "https://clients2.google.com/service/update2/crx"
-      },
-      "edge": {
-        "extensionId": "flboopfbcclogcdpialeimionkkjliok",
-        "updateUrl": "https://edge.microsoft.com/extensionwebstorebase/v1/crx"
-      },
-      "brave": {
-        "extensionId": "ipdgekalafnmgejbgapendbhdidjgdeg",
-        "updateUrl": "https://clients2.google.com/service/update2/crx"
-      },
-      "firefox": {
-        "addonId": "sieve@extension.local",
-        "installUrl": "https://addons.mozilla.org/firefox/downloads/latest/sieve-site-content-blocker/latest.xpi"
-      }
     }
   ]
 }

@@ -24,7 +24,7 @@ Output: `output\ExtensionGuard-Setup.exe`.
 
 1. Consent page (`consent.txt`) - must be accepted.
 2. Password page - sets the uninstall password (masked, confirmed, min 6 chars).
-3. **Select components** - which extensions to lock (BlockNSFW, Sieve, or both).
+3. **Select components** - which extensions to lock (BlockNSFW).
 4. Copies `guard.exe` + `extension-ids.json` to `C:\Program Files\Extension Guard`.
 5. Runs `guard -extensions <chosen> select` to trim the installed config to the
    chosen extensions, then `guard install-service` (install + harden + start).

@@ -10,7 +10,7 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -o guard-mac ./cmd/guard-mac
 file guard-mac
 ```
 
-Review extension-ids.json first. The sample Sieve ID is a placeholder; use actual store IDs, and remove entries you do not want enforced. Verify the Firefox add-on ID against the actual installed add-on. This companion ignores schedules, domain and app blocking, and only uses enabled extension records with explicit per-browser targets.
+Review extension-ids.json first. Use actual store IDs and remove entries you do not want enforced. Verify the Firefox add-on ID against the actual installed add-on. This companion ignores schedules, domain and app blocking, and only uses enabled extension records with explicit per-browser targets.
 
 ## On
 ```sh
@@ -38,4 +38,12 @@ This lists configuration profiles; it does not establish effective browser prote
 - Confirm unrelated profiles and browser settings remain unchanged.
 - Confirm private browsing and other browser limitations are understood.
 
-No live macOS validation has been performed. Do not regard this experimental companion as a complete or tamper-proof port.
+## Desktop app
+
+Run `bash build-mac.sh` on Intel macOS with Swift and Go installed. Extract release/mac-intel/ExtensionGuard-Intel.zip and drag Extension Guard.app into Applications. The local build is ad hoc signed and has no notarization. Leave Gatekeeper enabled.
+
+Configuration opens the folder containing ~/Library/Application Support/Extension Guard/extension-ids.json. The first launch selects detected browsers from extension-ids.default.json. Add extension records using the same format, including explicit store IDs and URLs for each intended browser. Revisit this file after installing another browser. Remove the previous profile before changing targets. Do not install over conflicting policies.
+
+The switch opens macOS approval or removal. Red means no matching policy keys were detected. Amber requires review. Green requires matching managed settings and your confirmation of the browser checks above. It resets on reactivation. No background agent runs. The policy cannot lock every option inside an extension.
+
+For recovery even if the app fails, open General → Device Management in System Settings. Select only Extension Guard (local), remove it and authenticate as prompted. Restart each browser and check the policy page and extension controls. Reinstall any removed extension from its store. To uninstall, then quit and trash the app and its Application Support folder. Deleting the app alone leaves the profile installed.

@@ -47,7 +47,7 @@ func settings(c config, b browser) (dict,error) {
   t:=b.selectTarget(e)
   if b.name=="Firefox" {
    if t.AddonID=="" && t.InstallURL=="" {continue}
-   if strings.TrimSpace(t.AddonID)=="" || !strings.HasPrefix(t.InstallURL,"https://addons.mozilla.org/") {return nil,fmt.Errorf("%s: Firefox requires an add-on ID and HTTPS addons.mozilla.org URL",e.Name)}
+   if strings.Contains(t.AddonID,"*") || strings.TrimSpace(t.AddonID)=="" || !strings.HasPrefix(t.InstallURL,"https://addons.mozilla.org/") {return nil,fmt.Errorf("%s: Firefox requires an add-on ID and HTTPS addons.mozilla.org URL",e.Name)}
    if _,exists:=firefox[t.AddonID];exists{return nil,fmt.Errorf("duplicate Firefox ID %s",t.AddonID)}
    firefox[t.AddonID]=dict{"installation_mode":"force_installed","install_url":t.InstallURL}
   } else {

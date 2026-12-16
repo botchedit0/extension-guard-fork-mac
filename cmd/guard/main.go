@@ -388,7 +388,7 @@ func selectConfig(outPath, extensions string) {
 // just that extension's browser lock.
 func toggleExtension(cfg policy.Config, cfgPath, name string, enable bool) {
 	if strings.TrimSpace(name) == "" {
-		fmt.Fprintln(os.Stderr, "error: name required, e.g. `guard enable-extension sieve`")
+		fmt.Fprintln(os.Stderr, "error: name required, e.g. `guard enable-extension blocknsfw`")
 		os.Exit(2)
 	}
 	if !cfg.SetEnabled(name, enable) {

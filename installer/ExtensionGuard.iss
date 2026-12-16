@@ -74,7 +74,6 @@ Name: "custom"; Description: "Choose which extensions to lock"; Flags: iscustom
 
 [Components]
 Name: "blocknsfw"; Description: "BlockNSFW - blocks pornography & adult content"; Types: full custom
-Name: "sieve"; Description: "Sieve - blocks gambling, dark patterns & doomscrolling"; Types: full custom
 
 [Files]
 Source: "..\guard.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -218,11 +217,6 @@ begin
   sel := '';
   if WizardIsComponentSelected('blocknsfw') then
     sel := 'blocknsfw';
-  if WizardIsComponentSelected('sieve') then
-  begin
-    if sel <> '' then sel := sel + ',';
-    sel := sel + 'sieve';
-  end;
   Result := sel;
 end;
 

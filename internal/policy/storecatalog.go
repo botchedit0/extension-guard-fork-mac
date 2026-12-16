@@ -70,8 +70,7 @@ var catalogKinds = []Kind{Chrome, Edge, Brave, Firefox}
 //
 // An incomplete or still-REPLACE_* entry means the catalog has no opinion about
 // that browser, which is not the same as an instruction to blank the machine's
-// value. Sieve ships with no Edge id because Sieve has no Edge listing yet; a
-// machine that had somehow acquired one must keep it.
+// value. Keep existing IDs when the catalog has no listing.
 func catalogSays(k Kind, t Target) bool {
 	if k == Firefox || k == Zen {
 		return firefoxConfigured(t)
