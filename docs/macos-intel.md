@@ -42,9 +42,11 @@ This lists configuration profiles; it does not establish effective browser prote
 
 Run `bash build-mac.sh` on Intel macOS with Swift and Go installed. Extract release/mac-intel/ExtensionGuard-Intel.zip and drag Extension Guard.app into Applications. The local build is ad hoc signed and has no notarization. Leave Gatekeeper enabled.
 
-Choose Password to set a separate app password of at least eight characters. The app stores a salted PBKDF2 verifier in your login Keychain. Changing protection, editing settings, changing the password and quitting other browsers require unlocking each action. Refresh stays available. This protects the app interface only. Users with access to the account can edit files outside the app or reset the Keychain item. System Settings handles profile approval and removal independently.
+Choose Password to set a separate app password of at least eight characters. The app stores a salted PBKDF2 verifier in your login Keychain. Changing protection, editing settings, changing the password and changing the browser switch require unlocking each action. Refresh stays available. This protects the app interface only. Users with access to the account can edit files outside the app or reset the Keychain item. System Settings handles profile approval and removal independently.
 
-Stop Other Browsers requests a normal quit once for recognized browser apps, including Safari, Chrome, Brave and Edge. Save your work first. Firefox stays open. Check any remaining prompts in the other browsers.
+Stop other browsers is independent of extension protection. Save work before enabling it. It force quits recognized running browsers and watches for launch and activation events. Unsaved work can be lost. Firefox stays open. Known browser IDs include Safari, Chrome, Brave and Edge. Other builds, embedded browsers and unrecognized apps can still run. Browsers may appear briefly before termination.
+
+Closing the window with this switch on keeps the app running. Click the Dock icon to reopen the controls. The app remembers the switch when relaunched. Quitting Extension Guard, logging out or restarting stops this monitoring until you reopen the app. No login item is installed. The Firefox profile remains installed independently.
 
 Configuration opens an editor for ~/Library/Application Support/Extension Guard/extension-ids.json. The first launch selects detected browsers from extension-ids.default.json. Add extension records using the same format, including explicit store IDs and URLs for each intended browser. Revisit this file after installing another browser. Save and Review opens a replacement profile for approval. Do not install over conflicting policies.
 

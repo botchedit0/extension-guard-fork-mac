@@ -3,6 +3,9 @@ import Cocoa
 final class GuardWindow: NSObject, NSApplicationDelegate {
     let window = NSWindow(contentRect: NSMakeRect(0,0,460,324), styleMask: [.titled,.closable,.miniaturizable], backing: .buffered, defer: false)
     let toggle = NSSwitch()
+    let browserSwitch = NSSwitch()
+    let browserNote = NSTextField(labelWithString: "")
+    var stoppingBrowsers = false
     let status = NSTextField(labelWithString: "")
     let detail = NSTextField(wrappingLabelWithString: "")
     let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Extension Guard")
@@ -29,17 +32,22 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         edit.frame = NSMakeRect(18,18,160,34)
         let check = NSButton(title: "Refresh", target: self, action: #selector(verify))
         check.frame = NSMakeRect(326,18,114,34)
-        let stop = NSButton(title: "Stop Other Browsers…", target: self, action: #selector(stopBrowsers))
-        stop.frame = NSMakeRect(18,78,216,34)
+        let stop = NSTextField(labelWithString: "Stop other browsers")
+        stop.font = .systemFont(ofSize: 16, weight: .semibold)
+        stop.frame = NSMakeRect(26,97,320,23)
+        browserSwitch.frame = NSMakeRect(380,92,52,26)
+        browserSwitch.setAccessibilityLabel("Stop other browsers")
+        browserSwitch.target = self
+        browserSwitch.action = #selector(changeBrowserMode)
+        browserNote.frame = NSMakeRect(26,72,410,20)
+        browserNote.font = .systemFont(ofSize: 12)
+        browserNote.textColor = .secondaryLabelColor
         let password = NSButton(title: "Password…", target: self, action: #selector(passwordSettings))
         password.frame = NSMakeRect(174,18,146,34)
-        let hint = NSTextField(labelWithString: "Quit once · Firefox stays open")
-        hint.textColor = .secondaryLabelColor
-        hint.font = .systemFont(ofSize: 12)
-        hint.frame = NSMakeRect(235,85,209,20)
         let divider = NSBox(frame: NSMakeRect(26,64,408,1))
         divider.boxType = .separator
-        [title,toggle,status,detail,edit,check,stop,password,hint,divider].forEach { view.addSubview($0) }
+        [title,toggle,status,detail,edit,check,stop,password,browserSwitch,browserNote,divider].forEach { view.addSubview($0) }
+        configureBrowserMode()
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -49,7 +57,11 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         }
         timer.tolerance = 1
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !stoppingBrowsers }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        window.makeKeyAndOrderFront(nil)
+        return true
+    }
     func applicationDidBecomeActive(_ notification: Notification) { refresh() }
     @objc func reveal() {
         guard authorize("Edit configuration") else { return }

@@ -111,27 +111,60 @@ extension GuardWindow {
         _ = authorize("Change password", changePassword: true)
     }
 
-    @objc func stopBrowsers() {
-        let ids: Set<String> = ["com.apple.Safari", "com.apple.SafariTechnologyPreview",
+    private static let modeKey = "stopOtherBrowsersOnLaunch"
+
+    func configureBrowserMode() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willLaunchApplicationNotification, NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didActivateApplicationNotification] {
+            center.addObserver(self, selector: #selector(browserEvent(_:)), name: name, object: nil)
+        }
+        setBrowserMode(UserDefaults.standard.bool(forKey: Self.modeKey))
+    }
+
+    @objc func changeBrowserMode() {
+        let enable = browserSwitch.state == .on
+        browserSwitch.state = stoppingBrowsers ? .on : .off
+        if enable {
+            let prompt = NSAlert()
+            prompt.alertStyle = .warning
+            prompt.messageText = "Force quit other browsers?"
+            prompt.informativeText = "Save your work first. Safari, Chrome, Edge, Brave and other recognized browsers will close without asking, now and whenever they launch. Unsaved work can be lost. Firefox stays open. Extension Guard must keep running. Closing this window keeps the app in the Dock."
+            prompt.addButton(withTitle: "Cancel")
+            prompt.addButton(withTitle: "Turn On")
+            guard prompt.runModal() == .alertSecondButtonReturn else { return }
+        }
+        guard authorize("Change browser blocking") else { return }
+        UserDefaults.standard.set(enable, forKey: Self.modeKey)
+        setBrowserMode(enable)
+    }
+
+    private func setBrowserMode(_ enabled: Bool) {
+        stoppingBrowsers = enabled
+        browserSwitch.state = enabled ? .on : .off
+        browserNote.stringValue = enabled ? "On · Force quits supported browsers while this app runs." : "Off · Firefox always stays open."
+        if enabled {
+            for app in NSWorkspace.shared.runningApplications { stopIfNeeded(app) }
+        }
+    }
+
+    @objc private func browserEvent(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+        stopIfNeeded(app)
+    }
+
+    private func stopIfNeeded(_ app: NSRunningApplication) {
+        guard stoppingBrowsers, !app.isTerminated, let id = app.bundleIdentifier,
+              Self.browserIDs.contains(id) else { return }
+        if !app.forceTerminate() && !app.isTerminated {
+            browserNote.stringValue = "Could not close " + (app.localizedName ?? id) + ". Check the browser."
+        }
+    }
+}
+
+extension GuardWindow {
+    private static let browserIDs: Set<String> = ["com.apple.Safari", "com.apple.SafariTechnologyPreview",
             "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary",
             "com.microsoft.edgemac", "com.brave.Browser", "org.chromium.Chromium",
             "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "company.thebrowser.Browser",
             "com.duckduckgo.macos.browser", "com.kagi.kagimacOS", "app.zen-browser.zen"]
-        let apps = NSWorkspace.shared.runningApplications.filter {
-            $0.activationPolicy == .regular && ids.contains($0.bundleIdentifier ?? "")
-        }
-        guard !apps.isEmpty else {
-            message("No other supported browsers open", "Firefox will stay open. This action runs once and does not prevent browsers from reopening.")
-            return
-        }
-        let panel = NSAlert()
-        panel.messageText = "Quit other browsers once?"
-        let names = apps.compactMap { $0.localizedName ?? $0.bundleIdentifier }.sorted().joined(separator: ", ")
-        panel.informativeText = "Save your work in " + names + " first. Firefox will stay open. Browsers can ask you to confirm quitting."
-        panel.addButton(withTitle: "Cancel")
-        panel.addButton(withTitle: "Quit Browsers")
-        guard panel.runModal() == .alertSecondButtonReturn, authorize("Quit other browsers") else { return }
-        let refused = apps.filter { !$0.isTerminated && !$0.terminate() }
-        if !refused.isEmpty { message("Quit request declined", "Close any remaining browser windows manually.") }
-    }
 }
