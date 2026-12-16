@@ -128,7 +128,7 @@ extension GuardWindow {
             let prompt = NSAlert()
             prompt.alertStyle = .warning
             prompt.messageText = "Force quit other browsers?"
-            prompt.informativeText = "Save your work first. Safari, Chrome, Edge, Brave and other recognized browsers will close without asking, now and whenever they launch. Unsaved work can be lost. Firefox stays open. Extension Guard must keep running. Closing this window keeps the app in the Dock."
+            prompt.informativeText = "Save your work first. Safari, Chrome, Edge, Brave and other recognized browsers will close without asking, now and whenever they launch. Unsaved work can be lost. Firefox stays open. Extension Guard must keep running. Closing this window keeps the app in the menu bar."
             prompt.addButton(withTitle: "Cancel")
             prompt.addButton(withTitle: "Turn On")
             guard prompt.runModal() == .alertSecondButtonReturn else { return }

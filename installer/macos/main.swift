@@ -2,7 +2,7 @@ import Cocoa
 import ServiceManagement
 
 final class GuardWindow: NSObject, NSApplicationDelegate {
-    let window = NSWindow(contentRect: NSMakeRect(0,0,460,364), styleMask: [.titled,.closable,.miniaturizable], backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: NSMakeRect(0,0,460,398), styleMask: [.titled,.closable,.miniaturizable], backing: .buffered, defer: false)
     let toggle = NSSwitch()
     let browserSwitch = NSSwitch()
     let browserNote = NSTextField(labelWithString: "")
@@ -14,6 +14,19 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
     var profile: URL { folder.appendingPathComponent("ExtensionGuard.mobileconfig") }
     var pending = false
     private let login = NSButton(checkboxWithTitle: "Start in background at login", target: nil, action: nil)
+
+    private let quitLock = NSButton(checkboxWithTitle: "Require password to quit while blocking browsers", target: nil, action: nil)
+    private var requiresQuitPassword: Bool {
+        (UserDefaults.standard.object(forKey: "requireQuitPassword") as? Bool) ?? true
+    }
+
+    @objc private func changeQuitLock() {
+        let enable = quitLock.state == .on
+        quitLock.state = requiresQuitPassword ? .on : .off
+        guard authorize(enable ? "Require a password to quit" : "Allow quitting without a password") else { return }
+        UserDefaults.standard.set(enable, forKey: "requireQuitPassword")
+        quitLock.state = requiresQuitPassword ? .on : .off
+    }
 
     private func syncLogin() {
         guard #available(macOS 13, *) else { login.isHidden = true; return }
@@ -41,19 +54,56 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         }
     }
 
+    private var statusItem: NSStatusItem?
+
+    @objc private func openControls() {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        syncLogin()
+        refresh()
+    }
+
+    private func installMenuBarItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = item
+        if let image = NSImage(systemSymbolName: "shield", accessibilityDescription: "Extension Guard") {
+            image.isTemplate = true
+            item.button?.image = image
+        } else {
+            item.button?.title = "Guard"
+        }
+        item.button?.toolTip = "Extension Guard"
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Open Extension Guard", action: #selector(openControls), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Extension Guard…", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        item.menu = menu
+        // Accessory apps do not own the system menu bar. Handle only our own window.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.window === self?.window,
+               event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+               event.charactersIgnoringModifiers == "q" {
+                NSApp.terminate(nil)
+                return nil
+            }
+            return event
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installMenuBarItem()
         window.title = "Extension Guard"
         let view = window.contentView!
         let title = NSTextField(labelWithString: "Extension protection")
         title.font = .systemFont(ofSize: 23, weight: .bold)
-        title.frame = NSMakeRect(26,296,340,36)
-        toggle.frame = NSMakeRect(380,303,52,26)
+        title.frame = NSMakeRect(26,330,340,36)
+        toggle.frame = NSMakeRect(380,337,52,26)
         toggle.target = self
         toggle.action = #selector(change)
         toggle.setAccessibilityLabel("Extension protection")
-        status.frame = NSMakeRect(26,255,410,26)
+        status.frame = NSMakeRect(26,289,410,26)
         status.font = .systemFont(ofSize: 16, weight: .semibold)
-        detail.frame = NSMakeRect(26,165,404,84)
+        detail.frame = NSMakeRect(26,199,404,84)
         detail.textColor = .secondaryLabelColor
         detail.font = .systemFont(ofSize: 14)
         let edit = NSButton(title: "Configuration…", target: self, action: #selector(reveal))
@@ -62,12 +112,12 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         check.frame = NSMakeRect(326,18,114,34)
         let stop = NSTextField(labelWithString: "Stop other browsers")
         stop.font = .systemFont(ofSize: 16, weight: .semibold)
-        stop.frame = NSMakeRect(26,137,320,23)
-        browserSwitch.frame = NSMakeRect(380,132,52,26)
+        stop.frame = NSMakeRect(26,171,320,23)
+        browserSwitch.frame = NSMakeRect(380,166,52,26)
         browserSwitch.setAccessibilityLabel("Stop other browsers")
         browserSwitch.target = self
         browserSwitch.action = #selector(changeBrowserMode)
-        browserNote.frame = NSMakeRect(26,112,410,20)
+        browserNote.frame = NSMakeRect(26,146,410,20)
         browserNote.font = .systemFont(ofSize: 12)
         browserNote.textColor = .secondaryLabelColor
         let password = NSButton(title: "Password…", target: self, action: #selector(passwordSettings))
@@ -77,8 +127,13 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         [title,toggle,status,detail,edit,check,stop,password,browserSwitch,browserNote,divider].forEach { view.addSubview($0) }
         login.target = self
         login.action = #selector(changeLogin)
-        login.frame = NSMakeRect(24,77,408,24)
+        login.frame = NSMakeRect(24,111,408,24)
         view.addSubview(login)
+        quitLock.frame = NSMakeRect(24,77,420,24)
+        quitLock.target = self
+        quitLock.action = #selector(changeQuitLock)
+        quitLock.state = requiresQuitPassword ? .on : .off
+        view.addSubview(quitLock)
         syncLogin()
         configureBrowserMode()
         window.center()
@@ -101,7 +156,7 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
     private var confirmingQuit = false
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard stoppingBrowsers else { return .terminateNow }
+        guard stoppingBrowsers, requiresQuitPassword else { return .terminateNow }
         // Allow system session transitions without holding up logout.
         if let event = NSAppleEventManager.shared().currentAppleEvent,
            event.eventID == AEEventID(kAEQuitApplication),
@@ -116,7 +171,7 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         return authorize("Quit Extension Guard and stop browser monitoring?") ? .terminateNow : .terminateCancel
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !stoppingBrowsers }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         window.makeKeyAndOrderFront(nil)
         refresh()
@@ -319,7 +374,7 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
 let app = NSApplication.shared
 let delegate = GuardWindow()
 app.delegate = delegate
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(.accessory)
 let menu = NSMenu()
 let appItem = menu.addItem(withTitle: "Extension Guard", action: nil, keyEquivalent: "")
 let commands = NSMenu(title: "Extension Guard")
