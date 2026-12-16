@@ -63,6 +63,14 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         refresh()
     }
 
+    @objc private func quitFromMenu() {
+        // Finish menu tracking before presenting the modal password prompt.
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            NSApp.terminate(nil)
+        }
+    }
+
     private func installMenuBarItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
@@ -76,7 +84,7 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Open Extension Guard", action: #selector(openControls), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Extension Guard…", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        menu.addItem(withTitle: "Quit Extension Guard…", action: #selector(quitFromMenu), keyEquivalent: "q").target = self
         item.menu = menu
         // Accessory apps do not own the system menu bar. Handle only our own window.
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
