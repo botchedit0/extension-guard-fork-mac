@@ -27,17 +27,64 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         detail.font = .systemFont(ofSize: 14)
         let edit = NSButton(title: "Configuration…", target: self, action: #selector(reveal))
         edit.frame = NSMakeRect(18,18,160,34)
-        let check = NSButton(title: "Verify…", target: self, action: #selector(verify))
+        let check = NSButton(title: "Refresh", target: self, action: #selector(verify))
         check.frame = NSMakeRect(326,18,114,34)
         [title,toggle,status,detail,edit,check].forEach { view.addSubview($0) }
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         refresh()
+        let timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            if self?.window.isVisible == true { self?.refresh() }
+        }
+        timer.tolerance = 1
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationDidBecomeActive(_ notification: Notification) { refresh() }
     @objc func reveal() { NSWorkspace.shared.activateFileViewerSelecting([config]) }
+
+    private var cachedConfig: Data?
+    private var cachedProfile: Data?
+
+    // F_GETLK queries Firefox's existing write lock without taking it.
+    private func owner(_ directory: URL) -> pid_t? {
+        let fd = open(directory.appendingPathComponent(".parentlock").path, O_RDONLY)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var lock = flock()
+        lock.l_type = Int16(F_WRLCK)
+        lock.l_whence = Int16(SEEK_SET)
+        guard fcntl(fd, F_GETLK, &lock) == 0, lock.l_type == Int16(F_WRLCK) else { return nil }
+        return lock.l_pid
+    }
+
+    private func verifyFirefox(_ payload: [String:Any]) throws -> Bool {
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: "org.mozilla.firefox")
+        let file = URL(fileURLWithPath: "/Library/Managed Preferences/org.mozilla.firefox.plist")
+        guard apps.count == 1, let firefox = apps.first,
+              let started = firefox.launchDate, firefox.isFinishedLaunching,
+              let changed = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+              started > changed,
+              let targets = payload["ExtensionSettings"] as? [String:Any], !targets.isEmpty else { return false }
+        let profiles = folder.deletingLastPathComponent().appendingPathComponent("Firefox/Profiles")
+        let dirs = try FileManager.default.contentsOfDirectory(at: profiles, includingPropertiesForKeys: nil)
+        let locked = dirs.filter { owner($0) == firefox.processIdentifier }
+        guard locked.count == 1, let dir = locked.first else { return false }
+        let data = try Data(contentsOf: dir.appendingPathComponent("extensions.json"))
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String:Any],
+              let addons = root["addons"] as? [[String:Any]] else { return false }
+        for id in targets.keys {
+            guard let addon = addons.first(where: { $0["id"] as? String == id && $0["visible"] as? Bool == true }),
+                  addon["type"] as? String == "extension",
+                  addon["active"] as? Bool == true,
+                  addon["userDisabled"] as? Bool == false,
+                  addon["appDisabled"] as? Bool == false,
+                  addon["softDisabled"] as? Bool == false,
+                  let path = addon["path"] as? String,
+                  FileManager.default.fileExists(atPath: path) else { return false }
+        }
+        return !firefox.isTerminated && owner(dir) == firefox.processIdentifier
+    }
 
     func generate() throws -> [[String:Any]] {
         let fm = FileManager.default
@@ -55,13 +102,20 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
             }
             try JSONSerialization.data(withJSONObject: ["extensions":entries], options: [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]).write(to: config, options: .atomic)
         }
-        let process = Process()
-        process.executableURL = resources.appendingPathComponent("guard-mac")
-        process.arguments = ["generate",config.path,profile.path]
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0,
-              let root = try PropertyListSerialization.propertyList(from: Data(contentsOf: profile), format: nil) as? [String:Any],
+        let input = try Data(contentsOf: config)
+        let existing = try? Data(contentsOf: profile)
+        if cachedConfig != input || cachedProfile != existing || existing == nil {
+            let process = Process()
+            process.executableURL = resources.appendingPathComponent("guard-mac")
+            process.arguments = ["generate",config.path,profile.path]
+            try process.run()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { throw CocoaError(.fileReadCorruptFile) }
+            cachedProfile = try Data(contentsOf: profile)
+            cachedConfig = input
+        }
+        guard let output = cachedProfile,
+              let root = try PropertyListSerialization.propertyList(from: output, format: nil) as? [String:Any],
               let payloads = root["PayloadContent"] as? [[String:Any]] else { throw CocoaError(.fileReadCorruptFile) }
         return payloads
     }
@@ -97,7 +151,17 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
             toggle.state = present || pending ? .on : .off
             if present { pending = false }
             if matched {
-                detail.stringValue = "Managed settings match. Restart each browser and choose Verify to check the extension controls."
+                if payloads.count == 1, payloads[0]["PayloadType"] as? String == "org.mozilla.firefox" {
+                    if (try? verifyFirefox(payloads[0])) == true {
+                        status.textColor = .systemGreen
+                        status.stringValue = "●  On · Firefox"
+                        detail.stringValue = "Managed policy matches. Firefox started after installation and the selected extensions are active in the running profile."
+                    } else {
+                        detail.stringValue = "Fully quit Firefox (⌘Q) and reopen it. Check about:policies and about:addons if the running profile or an extension cannot be verified."
+                    }
+                } else {
+                    detail.stringValue = "Managed settings match. Automatic verification currently supports Firefox alone."
+                }
             } else if present || pending {
                 detail.stringValue = "Review Extension Guard (local) in System Settings → General → Device Management. Existing or pending policies may conflict. Remove only our profile."
             } else {
@@ -127,19 +191,7 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
             detail.stringValue = "Remove only Extension Guard (local) in Device Management and authenticate. Restart browsers. Removal may uninstall forced extensions."
         }
     }
-    @objc func verify() {
-        guard refresh(), let snapshot = try? Data(contentsOf: profile) else { return }
-        let panel = NSAlert()
-        panel.messageText = "Confirm browser enforcement"
-        panel.informativeText = "After restarting every targeted browser, check about:policies or its policy page for every configured ID. Are all extensions active with Disable and Remove unavailable in every profile?"
-        panel.addButton(withTitle: "Unverified")
-        panel.addButton(withTitle: "I verified all")
-        if panel.runModal() == .alertSecondButtonReturn, refresh(), (try? Data(contentsOf: profile)) == snapshot {
-            status.textColor = .systemGreen
-            status.stringValue = "●  On · confirmed manually"
-            detail.stringValue = "Managed settings match and you confirmed browser controls. Recheck after changes."
-        }
-    }
+    @objc func verify() { refresh() }
 }
 let app = NSApplication.shared
 let delegate = GuardWindow()
