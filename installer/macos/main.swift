@@ -98,6 +98,24 @@ final class GuardWindow: NSObject, NSApplicationDelegate {
         }
         timer.tolerance = 1
     }
+    private var confirmingQuit = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard stoppingBrowsers else { return .terminateNow }
+        // Allow system session transitions without holding up logout.
+        if let event = NSAppleEventManager.shared().currentAppleEvent,
+           event.eventID == AEEventID(kAEQuitApplication),
+           let why = event.paramDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue,
+           [kAEShutDown, kAERestart, kAEReallyLogOut, kAELogOut, kAEQuitAll].contains(why) {
+            return .terminateNow
+        }
+        guard !confirmingQuit, sender.modalWindow == nil else { return .terminateCancel }
+        confirmingQuit = true
+        defer { confirmingQuit = false }
+        sender.activate(ignoringOtherApps: true)
+        return authorize("Quit Extension Guard and stop browser monitoring?") ? .terminateNow : .terminateCancel
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !stoppingBrowsers }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         window.makeKeyAndOrderFront(nil)
@@ -302,4 +320,12 @@ let app = NSApplication.shared
 let delegate = GuardWindow()
 app.delegate = delegate
 app.setActivationPolicy(.regular)
+let menu = NSMenu()
+let appItem = menu.addItem(withTitle: "Extension Guard", action: nil, keyEquivalent: "")
+let commands = NSMenu(title: "Extension Guard")
+commands.addItem(withTitle: "Hide Extension Guard", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+commands.addItem(.separator())
+commands.addItem(withTitle: "Quit Extension Guard…", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+appItem.submenu = commands
+app.mainMenu = menu
 app.run()
