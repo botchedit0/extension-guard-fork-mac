@@ -162,9 +162,24 @@ extension GuardWindow {
 }
 
 extension GuardWindow {
-    private static let browserIDs: Set<String> = ["com.apple.Safari", "com.apple.SafariTechnologyPreview",
-            "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.canary",
-            "com.microsoft.edgemac", "com.brave.Browser", "org.chromium.Chromium",
-            "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "company.thebrowser.Browser",
-            "com.duckduckgo.macos.browser", "com.kagi.kagimacOS", "app.zen-browser.zen"]
+    // Exact identifiers only. URL handlers may also be non-browser apps.
+    // Reference: apple/password-manager-resources, browser distribution information.
+    private static let browserIDs: Set<String> = [
+        "com.apple.Safari", "com.apple.SafariTechnologyPreview",
+        "org.torproject.torbrowser", "net.mullvad.mullvadbrowser",
+        "net.librewolf.librewolf", "net.waterfox.waterfox", "app.zen-browser.zen",
+        "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly",
+        "org.chromium.Chromium", "net.imput.helium",
+        "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev", "com.google.Chrome.canary",
+        "com.microsoft.edgemac", "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev", "com.microsoft.edgemac.Canary",
+        "com.brave.Browser", "com.brave.Browser.beta", "com.brave.Browser.nightly",
+        "com.vivaldi.Vivaldi", "com.vivaldi.Vivaldi.snapshot",
+        "com.operasoftware.Opera", "com.operasoftware.OperaGX", "com.operasoftware.OperaAir",
+        "com.operasoftware.OperaNext", "com.operasoftware.OperaDeveloper",
+        "com.operasoftware.OperaNeon", "com.operasoftware.OperaNeonDeveloper",
+        "company.thebrowser.Browser", "company.thebrowser.dia",
+        "com.duckduckgo.macos.browser", "com.kagi.kagimacOS", "com.kagi.kagimacOS.RC",
+        "com.browseros.BrowserOS", "com.naver.Whale", "com.tencent.qqbrowserappmac",
+        "org.ecosia.browser"
+    ]
 }
